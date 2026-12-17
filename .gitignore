@@ -1,0 +1,9 @@
+Data/
+Checkpoints/
+env/
+logs/
+src/
+__pycache__/
+*.pth
+.jupyter_ystore.db
+test.py
