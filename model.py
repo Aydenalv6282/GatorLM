@@ -1,5 +1,6 @@
 from torch import nn
 import torch
+import math
 
 class PositionalEmbeddings(nn.Module):
     def __init__(self, dim_meaning):
@@ -39,13 +40,15 @@ class SLM(nn.Module):
         # Randomize every encoder layer's starting weights to different values. 
         # Also randomizes the embedding weights.
         for name, p in self.named_parameters():
-            if p.ndim > 1:
+            if name.endswith("out_proj.weight") or name.endswith("linear2.weight"):
+                nn.init.normal_(p, mean=0.0, std=0.02 / math.sqrt(2 * nlayer))
+            elif p.ndim > 1:
                 nn.init.normal_(p, mean=0.0, std=0.02)
             elif name.endswith("bias"):
                 nn.init.zeros_(p)
 
     def forward(self, x):
-        x = self.embeddings(x) + self.positional_embeddings[:len(x[0])]
+        x = self.embeddings(x)*math.sqrt(self.embeddings.embedding_dim) + self.positional_embeddings[:len(x[0])]
         # is_causal: predict the next token only using the previous tokens as context
         x = self.transformer(x, is_causal=True, mask=self.mask[:len(x[0]), :len(x[0])])
         x = self.linear(x)

@@ -9,6 +9,7 @@ import math
 from torch import optim
 import requests
 import os
+import sys
 
 os.chdir(os.path.dirname(os.path.abspath(__file__)))
 
@@ -93,6 +94,7 @@ except:
     pass
 
 cur_loss = 0
+prev_loss = 0
 path_index = 0 # Checkpoint path index
 model.train() # Put the model in training mode
 for i in range(NUM_ITERS):
@@ -111,7 +113,7 @@ for i in range(NUM_ITERS):
     loss.backward() # Calculate the gradients
 
     if (i+1) % (BATCH_SIZE / MICRO_BATCH_SIZE) == 0:
-        torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=GRAD_CLIP)
+        grad_norm = torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=GRAD_CLIP)
         optimizer.step() # Step in the direction opposite to the gradients (steepest descent)
         scheduler.step()
         optimizer.zero_grad()
@@ -119,13 +121,21 @@ for i in range(NUM_ITERS):
     # Make model checkpoint
     path = ["Checkpoints/Pretrained_SLM0.pth", "Checkpoints/Pretrained_SLM1.pth"]
     if (i+1) % (int(CHECKPOINT_FREQ * NUM_ITERS)) == 0:
+        if prev_loss != 0 and cur_loss/(CHECKPOINT_FREQ*NUM_ITERS) - prev_loss/(CHECKPOINT_FREQ*NUM_ITERS) > .3:
+            try:
+                requests.post(WEBHOOK_URL, json={"content": f"Run stopped, loss increased.Current Loss: {cur_loss/(CHECKPOINT_FREQ*NUM_ITERS):.4f}"}, timeout=60)
+            except:
+                pass
+            print("Run stopped, loss increased.")
+            sys.exit()
         torch.save({"model": raw_model.state_dict(), "optimizer": optimizer.state_dict(), "scheduler": scheduler.state_dict(), "step": i + 1, "config": config,}, path[path_index])
         path_index = 1-path_index
+        prev_loss = cur_loss
         print(f"{i/NUM_ITERS*100:.2f}% Complete. Current Loss: {cur_loss/(CHECKPOINT_FREQ*NUM_ITERS):.4f}")
         peak = torch.cuda.max_memory_allocated()
         free, total = torch.cuda.mem_get_info()
         try:
-            requests.post(WEBHOOK_URL, json={"content": f"{i/NUM_ITERS*100:.2f}% Complete. Memory used: {peak*100/total:.2f}%. Current Loss: {cur_loss/(CHECKPOINT_FREQ*NUM_ITERS):.4f}"}, timeout=60)
+            requests.post(WEBHOOK_URL, json={"content": f"{i/NUM_ITERS*100:.2f}% Complete. Memory used: {peak*100/total:.2f}%. Gradient Norm: {grad_norm:.4f}. Current Loss: {cur_loss/(CHECKPOINT_FREQ*NUM_ITERS):.4f}"}, timeout=60)
         except:
             pass
         cur_loss = 0
